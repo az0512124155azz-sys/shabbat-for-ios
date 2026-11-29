@@ -90,7 +90,7 @@ struct WebViewContainer: UIViewRepresentable {
         private func refreshHanukkah() {
             NotificationScheduler.refreshHanukkah()
             NotificationScheduler.fillHanukkahCalendar {
-                WidgetCenter.shared.reloadTimelines(ofKind: "ShabbatTimesWidget")
+                WidgetCenter.shared.reloadTimelines(ofKind: "HanukkahWidget")
             }
         }
 
@@ -219,7 +219,7 @@ struct WebViewContainer: UIViewRepresentable {
                       let lat = Self.double(payload["lat"]), abs(lat - current.lat) <= 0.000001,
                       let lon = Self.double(payload["lon"]), abs(lon - current.lon) <= 0.000001 else { return }
                 let changed = ShabbatCore.saveHanukkahSnapshot(payload)
-                if changed { WidgetCenter.shared.reloadTimelines(ofKind: "ShabbatTimesWidget") }
+                if changed { WidgetCenter.shared.reloadTimelines(ofKind: "HanukkahWidget") }
                 if payload["setEnabled"] as? Bool == true,
                    let enabled = payload["enabled"] as? Bool,
                    !enabled || payload["requestPermission"] as? Bool == true {
