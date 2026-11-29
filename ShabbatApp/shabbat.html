@@ -251,6 +251,15 @@
 
         .hidden{display:none!important}
         @keyframes spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
+
+        #hanukkah {text-align:center;padding:14px 12px;margin:12px 0;border-block:1px solid rgba(227,183,105,.3)}
+        #hanukkah strong {font-size:17px}
+        #hanukkah p {margin:8px 0 0;font-size:15px;font-variant-numeric:tabular-nums}
+        .menorah {direction:rtl;display:flex;align-items:flex-end;justify-content:space-between;width:136px;height:37px;margin:0 auto 8px;border-bottom:3px solid #bd9458;border-radius:0 0 8px 8px}
+        .menorah i {position:relative;width:6px;height:13px;border-radius:2px 2px 0 0;background:#8b765b}
+        .menorah i:nth-child(5) {height:20px}
+        .menorah .lit {background:#f4dcb2}
+        .menorah .lit:before {content:"";position:absolute;bottom:calc(100% + 2px);left:0;width:6px;height:9px;background:#ffc36a;border-radius:75% 25% 60% 40%}
     </style></head>
 <body>
 <div class="lang-picker" id="langPicker">
@@ -334,7 +343,12 @@
 
         <button id="notifBtn" class="off" onclick="togNotif()">🔔 הפעל התראה 3 שעות לפני שבת</button>
 
-        <div class="footer">
+        <section id="hanukkah" hidden>
+            <div class="menorah" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+            <strong id="hanukkahTitle"></strong>
+            <p id="hanukkahTime"></p>
+        </section>
+                <div class="footer">
             <div class="footer-credit">Made by Avishai Tzabary</div>
             <div class="footer-support"><span data-i18n="support">תמיכה טכנית:</span> <a href="mailto:shabbatsupport@gmail.com">shabbatsupport@gmail.com</a></div>
         </div>
@@ -1335,8 +1349,38 @@
       if(!c)return"";
       return [Number(c.la).toFixed(6),Number(c.lo).toFixed(6),c.tz||""].join("|");
     }
+    function renderHanukkah(c, now) {
+      var day = cityNoon(now, c.tz), year = day.getFullYear();
+      var fixed = _gFix(year, day.getMonth() + 1, day.getDate());
+      var night = fixed - _hFix(year + 3761, 9, 24) + 1;
+      if (day.getMonth() === 0) night = fixed - _hFix(year + 3760, 9, 24) + 1;
+      var card = document.getElementById("hanukkah");
+      card.hidden = night < 1 || night > 8;
+      if (card.hidden) return;
+      var friday = day.getDay() === 5, saturday = day.getDay() === 6;
+      var time = saturday ? havdF(c.la,c.lo,day) : tzetF(c.la,c.lo,day);
+      if (friday) {
+        var rise = srU(c.la,c.lo,day), set = ssU(c.la,c.lo,day);
+        var duration = rise && set && (+set - +rise + 86400000) % 86400000;
+        time = duration ? new Date(+set - duration * 1.25 / 12) : null;
+      }
+      var labels = {
+        he:["חנוכה · נר " + ["ראשון","שני","שלישי","רביעי","חמישי","שישי","שביעי","שמיני"][night-1],"הדלקה מצאת הכוכבים","מפלג המנחה","לפני נרות שבת","מצאת השבת","זמן מקומי אינו זמין"],
+        en:["Hanukkah · Night " + night,"Light from nightfall","From plag hamincha","before Shabbat candles","After Shabbat","Local time unavailable"],
+        fr:["Hanoucca · Soir " + night,"Dès la nuit","Dès le plag hamin’ha","avant les bougies de Chabbat","À la sortie de Chabbat","Horaire local indisponible"]
+      }[LANG];
+      document.getElementById("hanukkahTitle").textContent = labels[0];
+      document.getElementById("hanukkahTime").textContent = time ?
+        (friday ? labels[2] : saturday ? labels[4] : labels[1]) + " · " +
+        ft(new Date(Math.ceil(+time / 60000) * 60000), c.tz) + (friday ? " · " + labels[3] : "") : labels[5];
+      Array.from(card.querySelectorAll("i")).forEach(function(candle, index) {
+        candle.classList.toggle("lit", index === 4 || (index < 4 ? index : index - 1) < night);
+      });
+    }
+
     function render(clearBeforeLoad){
       if(!city)return;
+      renderHanukkah(city, new Date());
       lastRenderedDayKey=dateKeyInTz(new Date(),city.tz);
       var mySeq=++renderSeq;
 
