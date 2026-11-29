@@ -1356,7 +1356,13 @@
       var zmanUrl="https://www.hebcal.com/zmanim?cfg=json&date="+todayKey+loc;
 
       Promise.all([
-        fetchJsonReliable(calUrl,12000,1),
+        fetchJsonReliable(calUrl,12000,1).then(function(calendar){
+          if(mySeq===renderSeq&&calendar&&Array.isArray(calendar.items)){
+            hanukkahCalendar={key:cityIdentity(c),data:calendar};
+            renderHanukkah(c,new Date());
+          }
+          return calendar;
+        }),
         fetchJsonReliable(zmanUrl,12000,1)
       ]).then(function(all){
         showHebcalBundle(c,mySeq,all[0],all[1],todayKey,sat);
@@ -1382,6 +1388,22 @@
       if(!c)return"";
       return [Number(c.la).toFixed(6),Number(c.lo).toFixed(6),c.tz||""].join("|");
     }
+    // Reuse the location-aware Hebcal calendar response; do not mix conventions.
+    var hanukkahCalendar=null;
+    function hebcalHanukkahTime(data,dayKey,tz){
+      var items=data&&Array.isArray(data.items)?data.items:[];
+      for(var i=0;i<items.length;i++){
+        var item=items[i];
+        // The holiday link is language-independent (including French),
+        // unlike the display title. All-day entries have no lighting time.
+        if(!item||item.category!=="holiday"||
+          !/^https?:\/\/(?:www\.)?hebcal\.com\/h\/chanukah(?:-\d{4})?(?:[/?#]|$)/i.test(item.link||"")||
+          !/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:\d{2})$/i.test(item.date||""))continue;
+        var time=parseApiDate(item.date);
+        if(time&&dateKeyInTz(time,tz)===dayKey)return time;
+      }
+      return null;
+    }
     function renderHanukkah(c, now) {
       var day = cityNoon(now, c.tz), year = day.getFullYear();
       var fixed = _gFix(year, day.getMonth() + 1, day.getDate());
@@ -1401,22 +1423,16 @@
           {he:"זאת חנוכה · היום השמיני", en:"Hanukkah · Eighth day", fr:"Hanoucca · Huitième jour"}[LANG];
         return;
       }
-      var friday = day.getDay() === 5, saturday = day.getDay() === 6;
-      var time = saturday ? havdF(c.la,c.lo,day) : tzetF(c.la,c.lo,day);
-      if (friday) {
-        var rise = srU(c.la,c.lo,day), set = ssU(c.la,c.lo,day);
-        var duration = rise && set && (+set - +rise + 86400000) % 86400000;
-        time = duration ? new Date(+set - duration * 1.25 / 12) : null;
-      }
+      var cached=hanukkahCalendar&&hanukkahCalendar.key===cityIdentity(c)?hanukkahCalendar.data:null;
+      var time=hebcalHanukkahTime(cached,dateKeyInTz(now,c.tz),c.tz);
       var labels = {
-        he:["חנוכה · נר " + ["ראשון","שני","שלישי","רביעי","חמישי","שישי","שביעי","שמיני"][night-1],"הדלקה מצאת הכוכבים","מפלג המנחה","לפני נרות שבת","מצאת השבת","זמן מקומי אינו זמין"],
-        en:["Hanukkah · Night " + night,"Light from nightfall","From plag hamincha","before Shabbat candles","After Shabbat","Local time unavailable"],
-        fr:["Hanoucca · Soir " + night,"Dès la nuit","Dès le plag hamin’ha","avant les bougies de Chabbat","À la sortie de Chabbat","Horaire local indisponible"]
+        he:["חנוכה · נר " + ["ראשון","שני","שלישי","רביעי","חמישי","שישי","שביעי","שמיני"][night-1],"זמן הדלקה לפי Hebcal","זמן הדלקה אינו זמין"],
+        en:["Hanukkah · Night " + night,"Candle lighting per Hebcal","Lighting time unavailable"],
+        fr:["Hanoucca · Soir " + night,"Allumage selon Hebcal","Horaire d’allumage indisponible"]
       }[LANG];
       document.getElementById("hanukkahTitle").textContent = labels[0];
       document.getElementById("hanukkahTime").textContent = time ?
-        (friday ? labels[2] : saturday ? labels[4] : labels[1]) + " · " +
-        ft(new Date(Math.ceil(+time / 60000) * 60000), c.tz) + (friday ? " · " + labels[3] : "") : labels[5];
+        labels[1] + " · " + ft(time,c.tz) : labels[2];
     }
 
     renderHanukkah({tz:Intl.DateTimeFormat().resolvedOptions().timeZone}, new Date());
