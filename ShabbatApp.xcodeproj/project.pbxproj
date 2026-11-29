@@ -5,6 +5,10 @@
 	};
 	objectVersion = 54;
 	objects = {
+		BB1A2A1A2A1A2A1A2A1A2A36 = {
+			isa = PBXBuildFile;
+			fileRef = BB1A2A1A2A1A2A1A2A1A2A27;
+		};
 		13B07F861A680F5B00A75B9A = {
 			isa = PBXBuildFile;
 			fileRef = 13B07F851A680F5B00A75B9A;
@@ -244,7 +248,7 @@
 		BB1A2A1A2A1A2A1A2A1A2A52 = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
-			files = ();
+			files = (BB1A2A1A2A1A2A1A2A1A2A36,);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		BB1A2A1A2A1A2A1A2A1A2A53 = {
