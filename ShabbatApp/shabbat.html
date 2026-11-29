@@ -1388,9 +1388,19 @@
       var night = fixed - _hFix(year + 3761, 9, 24) + 1;
       if (day.getMonth() === 0) night = fixed - _hFix(year + 3760, 9, 24) + 1;
       var card = document.getElementById("hanukkah");
-      card.hidden = night < 1 || night > 8;
+      var finalDay = night === 9;
+      card.hidden = night < 1 || night > 9;
       document.body.classList.toggle("hanukkah-season", !card.hidden);
       if (card.hidden || c.la == null || c.lo == null) return;
+      card.querySelectorAll(".holiday-candle").forEach(function(candle) {
+        candle.hidden = Number(candle.dataset.night) > Math.min(night, 8);
+      });
+      document.getElementById("hanukkahTime").hidden = finalDay;
+      if (finalDay) {
+        document.getElementById("hanukkahTitle").textContent =
+          {he:"זאת חנוכה · היום השמיני", en:"Hanukkah · Eighth day", fr:"Hanoucca · Huitième jour"}[LANG];
+        return;
+      }
       var friday = day.getDay() === 5, saturday = day.getDay() === 6;
       var time = saturday ? havdF(c.la,c.lo,day) : tzetF(c.la,c.lo,day);
       if (friday) {
@@ -1407,9 +1417,6 @@
       document.getElementById("hanukkahTime").textContent = time ?
         (friday ? labels[2] : saturday ? labels[4] : labels[1]) + " · " +
         ft(new Date(Math.ceil(+time / 60000) * 60000), c.tz) + (friday ? " · " + labels[3] : "") : labels[5];
-      card.querySelectorAll(".holiday-candle").forEach(function(candle) {
-        candle.hidden = Number(candle.dataset.night) > night;
-      });
     }
 
     renderHanukkah({tz:Intl.DateTimeFormat().resolvedOptions().timeZone}, new Date());
@@ -1647,7 +1654,10 @@
       try{var s=localStorage.getItem("lastCity");if(s){city=JSON.parse(s);document.getElementById("inp").value=cityLabel(city);if(NATIVE)NATIVE.city(city);render();schedNext();}}catch(e){}
     })();
     function refreshIfDayChanged(){
-      if(!city)return;
+      if(!city){
+        renderHanukkah({tz:Intl.DateTimeFormat().resolvedOptions().timeZone},new Date());
+        return;
+      }
       var key=dateKeyInTz(new Date(),city.tz);
       if(key!==lastRenderedDayKey)render(false);
     }
@@ -1655,7 +1665,13 @@
       if(!document.hidden){refreshIfDayChanged();fetchRemoteContent();}
     });
     window.addEventListener("focus",function(){refreshIfDayChanged();fetchRemoteContent();});
-    setInterval(refreshIfDayChanged,300000);
+    function scheduleDayCheck(){
+      setTimeout(function(){
+        refreshIfDayChanged();
+        scheduleDayCheck();
+      }, 60000 - Date.now() % 60000);
+    }
+    scheduleDayCheck();
 </script>
 </body>
 </html>
