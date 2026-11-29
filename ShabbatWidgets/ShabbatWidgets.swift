@@ -267,9 +267,113 @@ struct ShabbatTimesView: View {
     }
 }
 
+private struct ShabbatSeasonEntry: TimelineEntry {
+    let date: Date
+    let hanukkah: ShabbatCore.HanukkahDay?
+}
+
+private struct ShabbatSeasonProvider: TimelineProvider {
+    func placeholder(in context: Context) -> ShabbatSeasonEntry {
+        ShabbatSeasonEntry(date: Date(), hanukkah: nil)
+    }
+
+    func getSnapshot(in context: Context, completion: @escaping (ShabbatSeasonEntry) -> Void) {
+        let now = Date()
+        completion(ShabbatSeasonEntry(date: now, hanukkah: ShabbatCore.hanukkahDay(at: now)))
+    }
+
+    func getTimeline(in context: Context, completion: @escaping (Timeline<ShabbatSeasonEntry>) -> Void) {
+        let now = Date()
+        let days = ShabbatCore.hanukkahSeasons(around: now, count: 1).first ?? []
+        var entries = [ShabbatSeasonEntry(date: now, hanukkah: days.first {
+            $0.start <= now && now < $0.end
+        })]
+        entries.append(contentsOf: days.filter { $0.start > now }.map {
+            ShabbatSeasonEntry(date: $0.start, hanukkah: $0)
+        })
+        if let end = days.last?.end, end > now {
+            // The normal widget is an explicit timeline entry at city midnight
+            // after the last day, not just a periodic reload request.
+            entries.append(ShabbatSeasonEntry(date: end, hanukkah: nil))
+        }
+        completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(30 * 60))))
+    }
+}
+
+private struct HanukkahTimesView: View {
+    @Environment(\.widgetFamily) private var family
+    let day: ShabbatCore.HanukkahDay
+
+    private func copy(_ language: String) -> (title: String, night: String, timeLabel: String) {
+        switch language {
+        case "en":
+            return ("Happy Hanukkah", day.night == 9 ? "Eighth day" : "Night \(day.night)", "Candle lighting from")
+        case "fr":
+            return ("Joyeuse Hanoucca", day.night == 9 ? "Huitième jour" : "Soir \(day.night)", "Allumage à partir de")
+        default:
+            let ordinals = ["ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי", "שביעי", "שמיני"]
+            let night = day.night == 9 ? "זאת חנוכה" : "נר \(ordinals[max(0, min(7, day.night - 1))])"
+            return ("חנוכה שמח", night, "אפשר להתחיל להדליק בשעה")
+        }
+    }
+
+    var body: some View {
+        let compact = family == .systemSmall
+        let location = ShabbatCore.hanukkahLocation()
+        let language = widgetLanguage()
+        let labels = copy(language)
+        let formatter: DateFormatter = {
+            let value = DateFormatter()
+            value.timeStyle = .short
+            value.dateStyle = .none
+            value.locale = Locale(identifier: language == "he" ? "he_IL" : (language == "fr" ? "fr_FR" : "en_US"))
+            value.timeZone = TimeZone(identifier: location.tz)
+            return value
+        }()
+
+        VStack(alignment: .leading, spacing: compact ? 7 : 9) {
+            WidgetHeader(icon: "🕎", title: labels.title, city: compact ? nil : location.city)
+            HStack(spacing: compact ? 5 : 7) {
+                ForEach(1...8, id: \.self) { number in
+                    Capsule()
+                        .fill(number <= min(day.night, 8) ? gold : faint)
+                        .frame(height: compact ? 4 : 5)
+                }
+            }
+            .accessibilityHidden(true)
+            Text(labels.night)
+                .font(.system(size: 13, weight: .semibold, design: .rounded))
+                .foregroundColor(.white)
+                .oneLine()
+            if day.night <= 8 {
+                let time = day.time.map { formatter.string(from: $0) } ?? "—"
+                if compact {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(labels.timeLabel).font(.system(size: 9, weight: .semibold))
+                            .foregroundColor(gold).oneLine(0.6)
+                        Text(time).font(.system(size: 20, weight: .bold, design: .rounded))
+                            .foregroundColor(.white).monospacedDigit().oneLine()
+                    }
+                } else {
+                    TimePill(label: labels.timeLabel, time: time, accent: gold, compact: false)
+                }
+            }
+        }
+        .environment(\.layoutDirection, widgetDirection)
+        .widgetSurface()
+        .widgetURL(URL(string: "shabbat://open"))
+    }
+}
+
 struct ShabbatTimesWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "ShabbatTimesWidget", provider: ShabProvider()) { _ in ShabbatTimesView() }
+        StaticConfiguration(kind: "ShabbatTimesWidget", provider: ShabbatSeasonProvider()) { entry in
+            if let season = entry.hanukkah {
+                HanukkahTimesView(day: season)
+            } else {
+                ShabbatTimesView()
+            }
+        }
             .configurationDisplayName(wl("shabbat.config_name"))
             .description(wl("shabbat.config_desc"))
             .supportedFamilies([.systemSmall, .systemMedium])
