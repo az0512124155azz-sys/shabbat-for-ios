@@ -23,7 +23,7 @@ public struct ShabCity {
 }
 
 public enum ShabbatCore {
-    public static let appGroup = "group.com.avishait.shabbat"
+    public static let appGroup = "group.com.coralstudiosltd.shabbat"
 
     public static var defaults: UserDefaults {
         UserDefaults(suiteName: appGroup) ?? .standard
@@ -243,6 +243,161 @@ public enum ShabbatCore {
 
     public static func clearAppSnapshot() {
         defaults.removeObject(forKey: "app_snapshot")
+    }
+
+
+    // The calendar day is based on the selected city, not the phone's timezone.
+    // Kislev 24 is the civil date of the first evening. Day 9 is the final
+    // daytime only (no new candle); its exclusive end is local midnight.
+    public struct HanukkahDay: Sendable {
+        public let date: String
+        public let night: Int
+        public let start: Date
+        public let end: Date
+        public let time: Date?
+    }
+
+    public struct HanukkahLocation: Sendable {
+        public let city: String
+        public let tz: String
+        public let lat: Double
+        public let lon: Double
+        public let candleOffset: Int
+        public let isIsrael: Bool
+
+        public var key: String {
+            let coordinate = String(format: "%.6f|%.6f", locale: Locale(identifier: "en_US_POSIX"), lat, lon)
+            return "\(coordinate)|\(tz)|\(candleOffset)|\(isIsrael)"
+        }
+    }
+
+    public static var hanukkahEnabled: Bool {
+        get { defaults.bool(forKey: "hanukkah.enabled") }
+        set { defaults.set(newValue, forKey: "hanukkah.enabled") }
+    }
+
+    public static func hanukkahLocation() -> HanukkahLocation {
+        let city = loadCity()
+        let fallbackOffset = proximityToJerusalem(city) ? 40 :
+            (proximityToHaifa(city) ? 30 : (isIsraeli(city) ? 20 : 18))
+        let stored = defaults.dictionary(forKey: "hanukkah.location") ?? [:]
+        let matches = (stored["tz"] as? String) == city.tz &&
+            abs((number(stored["lat"]) ?? 999) - city.lat) <= 0.000001 &&
+            abs((number(stored["lon"]) ?? 999) - city.lon) <= 0.000001
+        let offset = matches ? Int(int64(stored["offset"])) : fallbackOffset
+        return HanukkahLocation(
+            city: city.localizedName(), tz: city.tz, lat: city.lat, lon: city.lon,
+            candleOffset: (0...120).contains(offset) ? offset : fallbackOffset,
+            isIsrael: isIsraeli(city)
+        )
+    }
+
+    private static func isIsraeli(_ city: ShabCity) -> Bool {
+        city.tz == "Asia/Jerusalem" ||
+        ["il", "israel", "israël", "ישראל"].contains(city.country.lowercased())
+    }
+
+    private static func proximityToJerusalem(_ city: ShabCity) -> Bool {
+        distance(city, lat: 31.7683, lon: 35.2137) <= 15
+    }
+
+    private static func proximityToHaifa(_ city: ShabCity) -> Bool {
+        distance(city, lat: 32.794, lon: 34.9896) <= 15
+    }
+
+    private static func distance(_ city: ShabCity, lat: Double, lon: Double) -> Double {
+        let rad = Double.pi / 180
+        let a = pow(sin((city.lat - lat) * rad / 2), 2) +
+            cos(lat * rad) * cos(city.lat * rad) * pow(sin((city.lon - lon) * rad / 2), 2)
+        return 2 * 6371 * asin(sqrt(min(1, max(0, a))))
+    }
+
+    public static func hanukkahSeasons(around now: Date = Date(), count: Int = 4) -> [[HanukkahDay]] {
+        rawHanukkahSeasons(around: now, location: hanukkahLocation(), count: count)
+    }
+
+    private static func rawHanukkahSeasons(around now: Date, location: HanukkahLocation, count: Int) -> [[HanukkahDay]] {
+        guard let zone = TimeZone(identifier: location.tz), count > 0 else { return [] }
+        var calendar = Calendar(identifier: .hebrew)
+        calendar.timeZone = zone
+        let hebrewYear = calendar.component(.year, from: now)
+        let stored = defaults.dictionary(forKey: "hanukkah.times") ?? [:]
+        let times = (stored["key"] as? String) == location.key ? (stored["times"] as? [String: Any] ?? [:]) : [:]
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = zone
+        formatter.dateFormat = "yyyy-MM-dd"
+
+        return (hebrewYear...(hebrewYear + count)).compactMap { year in
+            guard let eve = calendar.date(from: DateComponents(year: year, month: 3, day: 24, hour: 12)) else {
+                return nil
+            }
+            let start = calendar.startOfDay(for: eve)
+            guard let end = calendar.date(byAdding: .day, value: 9, to: start), end > now else { return nil }
+            let days: [HanukkahDay] = (0..<9).compactMap { index in
+                guard let day = calendar.date(byAdding: .day, value: index, to: start),
+                      let following = calendar.date(byAdding: .day, value: index + 1, to: start) else { return nil }
+                let key = formatter.string(from: day)
+                let millis = int64(times[key])
+                let instant = Date(timeIntervalSince1970: Double(millis) / 1000)
+                return HanukkahDay(date: key, night: index + 1, start: day, end: following,
+                    time: index < 8 && millis > 0 && instant >= day && instant < following ? instant : nil)
+            }
+            return days.count == 9 ? days : nil
+        }.prefix(count).map { $0 }
+    }
+
+    public static func hanukkahDay(at instant: Date) -> HanukkahDay? {
+        hanukkahSeasons(around: instant, count: 1).first?.first {
+            $0.start <= instant && instant < $0.end
+        }
+    }
+
+    // Empty snapshots during an API fetch leave previously confirmed same-city
+    // events intact. A city/offset switch never reuses a different city's times.
+    @discardableResult
+    public static func saveHanukkahSnapshot(_ object: [String: Any], now: Date = Date()) -> Bool {
+        let city = loadCity()
+        guard let tz = object["tz"] as? String, tz == city.tz, TimeZone(identifier: tz) != nil,
+              let lat = number(object["lat"]), lat.isFinite, abs(lat) <= 90, abs(lat - city.lat) <= 0.000001,
+              let lon = number(object["lon"]), lon.isFinite, abs(lon) <= 180, abs(lon - city.lon) <= 0.000001 else {
+            return false
+        }
+        if let offset = number(object["candleOffset"]), offset.isFinite,
+           (0...120).contains(offset), offset == offset.rounded() {
+            defaults.set(["tz": tz, "lat": lat, "lon": lon, "offset": Int(offset)], forKey: "hanukkah.location")
+        }
+        let location = hanukkahLocation()
+        let raw = object["days"] as? [[String: Any]] ?? []
+        var candidates: [String: Date] = [:]
+        for item in raw.prefix(100) {
+            if let date = item["date"] as? String, let value = number(item["time"]),
+               value.isFinite, value > 0 {
+                candidates[date] = Date(timeIntervalSince1970: value / 1000)
+            }
+        }
+        return mergeHanukkahTimes(candidates, for: location, now: now)
+    }
+
+    @discardableResult
+    public static func mergeHanukkahTimes(_ candidates: [String: Date], for location: HanukkahLocation, now: Date = Date()) -> Bool {
+        guard hanukkahLocation().key == location.key else { return false }
+        let valid = rawHanukkahSeasons(around: now, location: location, count: 4).flatMap { $0 }
+        let stored = defaults.dictionary(forKey: "hanukkah.times") ?? [:]
+        let previous = (stored["key"] as? String) == location.key ? (stored["times"] as? [String: Any] ?? [:]) : [:]
+        var next: [String: Int64] = [:]
+        for day in valid where day.night <= 8 {
+            if let time = candidates[day.date], time >= day.start && time < day.end {
+                next[day.date] = Int64((time.timeIntervalSince1970 * 1000).rounded())
+            } else if let time = day.time {
+                next[day.date] = Int64((time.timeIntervalSince1970 * 1000).rounded())
+            }
+        }
+        let old = previous.mapValues { int64($0) }
+        guard old != next || (stored["key"] as? String) != location.key else { return false }
+        defaults.set(["key": location.key, "times": next], forKey: "hanukkah.times")
+        return true
     }
 
     private static func int64(_ value: Any?) -> Int64 {
