@@ -43,6 +43,8 @@ private let WSTR_HE: [String: String] = [
     "tefillin.tap": "לחץ לסימון",
     "tefillin.config_name": "הנחת תפילין",
     "tefillin.config_desc": "מעקב הנחת תפילין יומי",
+    "hanukkah.config_name": "חנוכה",
+    "hanukkah.config_desc": "החנוכייה וזמן ההדלקה",
     "combo.config_name": "כל הזמנים",
     "combo.config_desc": "שבת וחג, הנץ וצאת הכוכבים"
 ]
@@ -75,6 +77,8 @@ private let WSTR_EN: [String: String] = [
     "tefillin.tap": "Tap to mark",
     "tefillin.config_name": "Tefillin",
     "tefillin.config_desc": "Daily tefillin tracking",
+    "hanukkah.config_name": "Hanukkah",
+    "hanukkah.config_desc": "Menorah and candle-lighting times",
     "combo.config_name": "All Times",
     "combo.config_desc": "Shabbat, holidays, sunrise and nightfall"
 ]
@@ -107,6 +111,8 @@ private let WSTR_FR: [String: String] = [
     "tefillin.tap": "Touchez pour marquer",
     "tefillin.config_name": "Téfilines",
     "tefillin.config_desc": "Suivi quotidien des téfilines",
+    "hanukkah.config_name": "Hanoucca",
+    "hanukkah.config_desc": "Hanoukkia et horaires d’allumage",
     "combo.config_name": "Tous les horaires",
     "combo.config_desc": "Chabbat, fêtes, lever du soleil et nuit"
 ]
@@ -120,18 +126,33 @@ private func wl(_ key: String) -> String {
 
 struct ShabEntry: TimelineEntry {
     let date: Date
+    let festive: Bool
 }
 
 struct ShabProvider: TimelineProvider {
-    func placeholder(in context: Context) -> ShabEntry { ShabEntry(date: Date()) }
+    private func entry(at date: Date) -> ShabEntry {
+        ShabEntry(date: date, festive: ShabbatCore.hanukkahDay(at: date) != nil)
+    }
+
+    func placeholder(in context: Context) -> ShabEntry { ShabEntry(date: Date(), festive: false) }
 
     func getSnapshot(in context: Context, completion: @escaping (ShabEntry) -> Void) {
-        completion(ShabEntry(date: Date()))
+        completion(entry(at: Date()))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<ShabEntry>) -> Void) {
-        let next = Calendar.current.date(byAdding: .minute, value: 30, to: Date()) ?? Date().addingTimeInterval(1800)
-        completion(Timeline(entries: [ShabEntry(date: Date())], policy: .after(next)))
+        let now = Date()
+        let days = ShabbatCore.hanukkahSeasons(around: now, count: 1).first ?? []
+        var timeline = [entry(at: now)]
+        if let start = days.first?.start, start > now {
+            timeline.append(ShabEntry(date: start, festive: true))
+        }
+        if let end = days.last?.end, end > now {
+            // The theme explicitly switches back at the selected city's
+            // midnight, while the original widget's data and layout stay put.
+            timeline.append(ShabEntry(date: end, festive: false))
+        }
+        completion(Timeline(entries: timeline, policy: .after(now.addingTimeInterval(30 * 60))))
     }
 }
 
@@ -143,25 +164,68 @@ private let gold = Color(red: 0.96, green: 0.65, blue: 0.14)
 private let purple = Color(red: 0.70, green: 0.62, blue: 0.98)
 private let muted = Color.white.opacity(0.58)
 private let faint = Color.white.opacity(0.12)
+private let holidayNavy = Color(red: 0.016, green: 0.027, blue: 0.062)
+private let holidayNavy2 = Color(red: 0.07, green: 0.09, blue: 0.16)
+private let holidayGold = Color(red: 1, green: 0.82, blue: 0.53)
+private let holidayCopper = Color(red: 0.78, green: 0.50, blue: 0.30)
+
+private struct HanukkahWidgetStyleKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+private extension EnvironmentValues {
+    var hanukkahWidgetStyle: Bool {
+        get { self[HanukkahWidgetStyleKey.self] }
+        set { self[HanukkahWidgetStyleKey.self] = newValue }
+    }
+}
 
 private struct WidgetSurface: ViewModifier {
-    func body(content: Content) -> some View {
-        let decorated = content
-            .padding(14)
-            .background(
+    @Environment(\.hanukkahWidgetStyle) private var festive
+    let insets: CGFloat
+
+    private var decoration: some View {
+        GeometryReader { frame in
+            ZStack {
                 LinearGradient(
-                    colors: [widgetNavy2, widgetNavy],
+                    colors: festive ? [holidayNavy2, holidayNavy] : [widgetNavy2, widgetNavy],
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing
                 )
-            )
+                if festive {
+                    let motifSize = min(48, frame.size.width * 0.26)
+                    HStack(alignment: .bottom) {
+                        Image("HanukkahEdgeLeft").resizable().scaledToFit()
+                            .frame(width: motifSize, height: motifSize)
+                            .offset(x: -6, y: 6)
+                        Spacer(minLength: 0)
+                        Image("HanukkahEdgeRight").resizable().scaledToFit()
+                            .frame(width: motifSize, height: motifSize)
+                            .offset(x: 6, y: 6)
+                    }
+                    .environment(\.layoutDirection, .leftToRight)
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+                    .opacity(0.44)
+                }
+            }
+            .clipped()
+        }
+        .accessibilityHidden(true)
+    }
+
+    func body(content: Content) -> some View {
+        let decorated = content
+            .padding(insets)
+            .background(decoration)
             .overlay(
                 RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .stroke(Color.white.opacity(0.08), lineWidth: 1)
+                    .stroke(festive ? holidayCopper.opacity(0.58) : Color.white.opacity(0.08), lineWidth: 1)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
             )
 
         if #available(iOS 17.0, *) {
-            decorated.containerBackground(for: .widget) { widgetNavy }
+            decorated.containerBackground(for: .widget) { festive ? holidayNavy : widgetNavy }
         } else {
             decorated
         }
@@ -169,8 +233,8 @@ private struct WidgetSurface: ViewModifier {
 }
 
 private extension View {
-    func widgetSurface() -> some View {
-        modifier(WidgetSurface())
+    func widgetSurface(insets: CGFloat = 14) -> some View {
+        modifier(WidgetSurface(insets: insets))
     }
 
     func oneLine(_ minimum: CGFloat = 0.55) -> some View {
@@ -181,6 +245,7 @@ private extension View {
 }
 
 private struct WidgetHeader: View {
+    @Environment(\.hanukkahWidgetStyle) private var festive
     let icon: String
     let title: String
     let city: String?
@@ -190,7 +255,7 @@ private struct WidgetHeader: View {
             Text(icon).font(.system(size: 15))
             Text(title)
                 .font(.system(size: 13, weight: .semibold, design: .rounded))
-                .foregroundColor(.white.opacity(0.88))
+                .foregroundColor(festive ? holidayGold : .white.opacity(0.88))
                 .oneLine(0.6)
             Spacer(minLength: 4)
             if let city, !city.isEmpty {
@@ -204,16 +269,19 @@ private struct WidgetHeader: View {
 }
 
 private struct TimePill: View {
+    @Environment(\.hanukkahWidgetStyle) private var festive
     let label: String
     let time: String
     let accent: Color
     let compact: Bool
 
+    private var ink: Color { festive ? holidayGold : accent }
+
     var body: some View {
         VStack(spacing: compact ? 3 : 5) {
             Text(label)
                 .font(.system(size: compact ? 10 : 11, weight: .semibold, design: .rounded))
-                .foregroundColor(accent.opacity(0.9))
+                .foregroundColor(ink.opacity(0.9))
                 .oneLine(0.5)
             Text(time)
                 .font(.system(size: compact ? 22 : 27, weight: .bold, design: .rounded))
@@ -223,10 +291,10 @@ private struct TimePill: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, compact ? 8 : 10)
-        .background(accent.opacity(0.12))
+        .background((festive ? holidayCopper : accent).opacity(0.12))
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(accent.opacity(0.28), lineWidth: 1)
+                .stroke((festive ? holidayCopper : accent).opacity(0.28), lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
@@ -267,18 +335,281 @@ struct ShabbatTimesView: View {
     }
 }
 
+// MARK: - Dedicated Hanukkah widget
+
+private struct HanukkahEntry: TimelineEntry {
+    let date: Date
+    let day: ShabbatCore.HanukkahDay?
+}
+
+private struct HanukkahProvider: TimelineProvider {
+    // A sample is used in the picker even outside Hanukkah. Pinned widgets use
+    // the live timeline and return to regular Shabbat information at midnight.
+    private func preview(_ now: Date) -> HanukkahEntry {
+        let day = ShabbatCore.HanukkahDay(date: "", night: 3, start: now,
+            end: now.addingTimeInterval(86400), time: now.addingTimeInterval(3600))
+        return HanukkahEntry(date: now, day: day)
+    }
+
+    func placeholder(in context: Context) -> HanukkahEntry { preview(Date()) }
+
+    func getSnapshot(in context: Context, completion: @escaping (HanukkahEntry) -> Void) {
+        let now = Date()
+        if context.isPreview {
+            completion(preview(now))
+        } else {
+            completion(HanukkahEntry(date: now, day: ShabbatCore.hanukkahDay(at: now)))
+        }
+    }
+
+    func getTimeline(in context: Context, completion: @escaping (Timeline<HanukkahEntry>) -> Void) {
+        let now = Date()
+        let days = ShabbatCore.hanukkahSeasons(around: now, count: 1).first ?? []
+        var entries = [HanukkahEntry(date: now, day: days.first { $0.start <= now && now < $0.end })]
+        // Include the actual selected city's midnight at both ends. No app
+        // launch is needed just to revert the pinned widget's appearance.
+        entries += days.filter { $0.start > now }.map { HanukkahEntry(date: $0.start, day: $0) }
+        if let end = days.last?.end, end > now {
+            entries.append(HanukkahEntry(date: end, day: nil))
+        }
+        completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(30 * 60))))
+    }
+}
+
+private struct HanukkahTimesView: View {
+    @Environment(\.widgetFamily) private var family
+    let day: ShabbatCore.HanukkahDay
+
+    private var night: Int { max(1, min(day.night, 8)) }
+    private var location: ShabbatCore.HanukkahLocation { ShabbatCore.hanukkahLocation() }
+    private var copy: (title: String, night: String, timeLabel: String, unavailable: String) {
+        switch widgetLanguage() {
+        case "en":
+            return ("Happy Hanukkah", day.night == 9 ? "Eighth day" : "Night \(night)", "Candle lighting from", "Time unavailable")
+        case "fr":
+            return ("Joyeuse Hanoucca", day.night == 9 ? "Huitième jour" : "Soir \(night)", "Allumage à partir de", "Horaire indisponible")
+        default:
+            let ordinals = ["ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי", "שביעי", "שמיני"]
+            return ("חנוכה שמח", day.night == 9 ? "זאת חנוכה" : "נר \(ordinals[night - 1])",
+                    "אפשר להתחיל להדליק בשעה", "זמן הדלקה אינו זמין")
+        }
+    }
+
+    private var time: String? {
+        guard let instant = day.time, day.night <= 8 else { return nil }
+        let formatter = DateFormatter()
+        formatter.timeStyle = .short
+        formatter.dateStyle = .none
+        let lang = widgetLanguage()
+        formatter.locale = Locale(identifier: lang == "he" ? "he_IL" : (lang == "fr" ? "fr_FR" : "en_US"))
+        formatter.timeZone = TimeZone(identifier: location.tz)
+        return formatter.string(from: instant)
+    }
+
+    private var artwork: some View {
+        Image("HanukkahNight\(night)")
+            .resizable()
+            .scaledToFit()
+            .accessibilityHidden(true)
+            .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .stroke(holidayCopper.opacity(0.45), lineWidth: 1))
+    }
+
+    private func greeting(_ compact: Bool) -> some View {
+        VStack(alignment: .leading, spacing: compact ? 2 : 4) {
+            Text(copy.title)
+                .font(.system(size: compact ? 15 : 24, weight: .bold, design: .serif))
+                .foregroundColor(holidayGold).oneLine(0.55)
+            Text(copy.night + (compact || location.city.isEmpty ? "" : " · \(location.city)"))
+                .font(.system(size: compact ? 10 : 13, weight: .semibold, design: .rounded))
+                .foregroundColor(.white.opacity(0.88)).oneLine()
+        }
+    }
+
+    @ViewBuilder private func lighting(_ compact: Bool) -> some View {
+        if day.night <= 8 {
+            if let time {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(copy.timeLabel)
+                        .font(.system(size: compact ? 9 : 12, weight: .semibold, design: .rounded))
+                        .foregroundColor(holidayGold).oneLine()
+                    Text(time)
+                        .font(.system(size: compact ? 19 : 33, weight: .bold, design: .rounded))
+                        .foregroundColor(.white).monospacedDigit().oneLine()
+                }
+                .accessibilityElement(children: .combine)
+            } else {
+                Text(copy.unavailable)
+                    .font(.system(size: compact ? 10 : 13, weight: .medium, design: .rounded))
+                    .foregroundColor(.white.opacity(0.75)).oneLine()
+            }
+        }
+    }
+
+    private var home: some View {
+        GeometryReader { layout in
+            if family == .systemMedium || family == .systemExtraLarge {
+                let compact = family == .systemMedium
+                HStack(spacing: compact ? 8 : 20) {
+                    VStack(alignment: .leading, spacing: compact ? 8 : 16) {
+                        greeting(compact)
+                        lighting(compact)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    artwork.frame(width: layout.size.width * (compact ? 0.53 : 0.58),
+                                  height: layout.size.height)
+                }
+                .frame(maxHeight: .infinity)
+            } else {
+                let compact = family == .systemSmall
+                VStack(alignment: .leading, spacing: compact ? 4 : 8) {
+                    greeting(compact)
+                    artwork.frame(maxWidth: .infinity, maxHeight: min(layout.size.height * 0.62,
+                        max(25, layout.size.height - (compact ? 62 : 98))))
+                    lighting(compact)
+                }
+                .frame(maxHeight: .infinity)
+            }
+        }
+        .environment(\.layoutDirection, widgetDirection)
+        .widgetSurface(insets: 5)
+        .environment(\.hanukkahWidgetStyle, true)
+    }
+
+    @available(iOS 16.0, *)
+    @ViewBuilder private var accessory: some View {
+        switch family {
+        case .accessoryInline:
+            Text(time.map { "\(copy.night) · \($0)" } ?? copy.night)
+        case .accessoryCircular:
+            VStack(spacing: 1) {
+                lightGlyph
+                Text(time ?? "\(night)/8")
+                    .font(.system(size: 9, weight: .bold, design: .rounded))
+                    .monospacedDigit().oneLine(0.65)
+            }
+            .accessibilityLabel(Text(time.map { "\(copy.night) · \(copy.timeLabel) \($0)" } ?? copy.night))
+        case .accessoryRectangular:
+            HStack(spacing: 7) {
+                lightGlyph
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(copy.night).font(.headline).oneLine()
+                    if day.night <= 8 {
+                        Text(time.map { "\(copy.timeLabel) \($0)" } ?? copy.unavailable)
+                            .font(.caption2).oneLine()
+                    }
+                }
+            }
+            .environment(\.layoutDirection, widgetDirection)
+        default:
+            home
+        }
+    }
+
+    @available(iOS 16.0, *)
+    private var lightGlyph: some View {
+        HStack(alignment: .bottom, spacing: 1.5) {
+            // Physical right-to-left lighting order; center is the taller shamash.
+            ForEach(0..<9, id: \.self) { i in
+                let active = i == 4 || (i > 4 ? 9 - i : 8 - i) <= night
+                VStack(spacing: 1) {
+                    Circle().frame(width: 2, height: 2)
+                    Capsule().frame(width: 2, height: i == 4 ? 9 : 6)
+                }
+                .opacity(active ? 1 : 0.22)
+            }
+        }
+        .environment(\.layoutDirection, .leftToRight)
+        .widgetAccentable()
+        .accessibilityHidden(true)
+    }
+
+    var body: some View {
+        Group {
+            if #available(iOS 16.0, *), family == .accessoryInline ||
+                family == .accessoryCircular || family == .accessoryRectangular {
+                accessorySurface(accessory)
+            } else {
+                home
+            }
+        }
+        .widgetURL(URL(string: "shabbat://open"))
+    }
+}
+
+private func accessorySurface<Body: View>(_ content: Body) -> some View {
+    Group {
+        if #available(iOS 17.0, *) {
+            content.containerBackground(for: .widget) { Color.clear }
+        } else {
+            content
+        }
+    }
+}
+
+private struct HanukkahFallbackView: View {
+    @Environment(\.widgetFamily) private var family
+
+    var body: some View {
+        if #available(iOS 16.0, *) {
+            switch family {
+            case .accessoryInline:
+                accessorySurface(Text(ShabbatCore.appSnapshot()?.eventTitle ?? wl("shabbat.title")))
+                    .widgetURL(URL(string: "shabbat://open"))
+            case .accessoryCircular:
+                accessorySurface(Image(systemName: "calendar").accessibilityLabel(Text(wl("shabbat.title"))))
+                    .widgetURL(URL(string: "shabbat://open"))
+            case .accessoryRectangular:
+                accessorySurface(Label(wl("shabbat.title"), systemImage: "calendar"))
+                    .widgetURL(URL(string: "shabbat://open"))
+            default:
+                ShabbatTimesView()
+            }
+        } else {
+            ShabbatTimesView()
+        }
+    }
+}
+
+struct HanukkahWidget: Widget {
+    private var families: [WidgetFamily] {
+        let home: [WidgetFamily] = [.systemSmall, .systemMedium, .systemLarge, .systemExtraLarge]
+        if #available(iOS 16.0, *) {
+            return home + [.accessoryInline, .accessoryCircular, .accessoryRectangular]
+        }
+        return home
+    }
+
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "HanukkahWidget", provider: HanukkahProvider()) { entry in
+            if let day = entry.day {
+                HanukkahTimesView(day: day)
+            } else {
+                HanukkahFallbackView()
+            }
+        }
+        .configurationDisplayName(wl("hanukkah.config_name"))
+        .description(wl("hanukkah.config_desc"))
+        .supportedFamilies(families)
+    }
+}
+
 struct ShabbatTimesWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "ShabbatTimesWidget", provider: ShabProvider()) { _ in ShabbatTimesView() }
-            .configurationDisplayName(wl("shabbat.config_name"))
-            .description(wl("shabbat.config_desc"))
-            .supportedFamilies([.systemSmall, .systemMedium])
+        StaticConfiguration(kind: "ShabbatTimesWidget", provider: ShabProvider()) { entry in
+            ShabbatTimesView().environment(\.hanukkahWidgetStyle, entry.festive)
+        }
+        .configurationDisplayName(wl("shabbat.config_name"))
+        .description(wl("shabbat.config_desc"))
+        .supportedFamilies([.systemSmall, .systemMedium])
     }
 }
 
 // MARK: - Sunrise
 
 struct NetzView: View {
+    @Environment(\.hanukkahWidgetStyle) private var festive
     @Environment(\.widgetFamily) private var family
 
     var body: some View {
@@ -292,7 +623,7 @@ struct NetzView: View {
             Text(time)
                 .font(.system(size: family == .systemSmall ? 34 : 38, weight: .bold, design: .rounded))
                 .monospacedDigit()
-                .foregroundColor(gold)
+                .foregroundColor(festive ? holidayGold : gold)
                 .oneLine(0.6)
             Spacer(minLength: 0)
         }
@@ -304,7 +635,9 @@ struct NetzView: View {
 
 struct NetzWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "NetzWidget", provider: ShabProvider()) { _ in NetzView() }
+        StaticConfiguration(kind: "NetzWidget", provider: ShabProvider()) { entry in
+            NetzView().environment(\.hanukkahWidgetStyle, entry.festive)
+        }
             .configurationDisplayName(wl("netz.config_name"))
             .description(wl("netz.config_desc"))
             .supportedFamilies([.systemSmall, .systemMedium])
@@ -314,6 +647,7 @@ struct NetzWidget: Widget {
 // MARK: - Nightfall
 
 struct TzeitView: View {
+    @Environment(\.hanukkahWidgetStyle) private var festive
     @Environment(\.widgetFamily) private var family
 
     var body: some View {
@@ -327,7 +661,7 @@ struct TzeitView: View {
             Text(time)
                 .font(.system(size: family == .systemSmall ? 34 : 38, weight: .bold, design: .rounded))
                 .monospacedDigit()
-                .foregroundColor(purple)
+                .foregroundColor(festive ? holidayGold : purple)
                 .oneLine(0.6)
             Spacer(minLength: 0)
         }
@@ -339,7 +673,9 @@ struct TzeitView: View {
 
 struct TzeitWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "TzeitWidget", provider: ShabProvider()) { _ in TzeitView() }
+        StaticConfiguration(kind: "TzeitWidget", provider: ShabProvider()) { entry in
+            TzeitView().environment(\.hanukkahWidgetStyle, entry.festive)
+        }
             .configurationDisplayName(wl("tzeit.config_name"))
             .description(wl("tzeit.config_desc"))
             .supportedFamilies([.systemSmall, .systemMedium])
@@ -380,7 +716,9 @@ struct SunTimesView: View {
 
 struct SunTimesWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "SunTimesWidget", provider: ShabProvider()) { _ in SunTimesView() }
+        StaticConfiguration(kind: "SunTimesWidget", provider: ShabProvider()) { entry in
+            SunTimesView().environment(\.hanukkahWidgetStyle, entry.festive)
+        }
             .configurationDisplayName(wl("sun.config_name"))
             .description(wl("sun.config_desc"))
             .supportedFamilies([.systemSmall, .systemMedium])
@@ -390,6 +728,7 @@ struct SunTimesWidget: Widget {
 // MARK: - Parasha
 
 struct ParashaView: View {
+    @Environment(\.hanukkahWidgetStyle) private var festive
     var body: some View {
         let snapshot = ShabbatCore.appSnapshot()
         let city = snapshot?.city.isEmpty == false ? snapshot!.city : ShabbatCore.loadCity().localizedName()
@@ -400,7 +739,7 @@ struct ParashaView: View {
             Spacer(minLength: 0)
             Text(text)
                 .font(.system(size: 22, weight: .bold, design: .rounded))
-                .foregroundColor(gold)
+                .foregroundColor(festive ? holidayGold : gold)
                 .oneLine(0.45)
             Spacer(minLength: 0)
         }
@@ -412,7 +751,9 @@ struct ParashaView: View {
 
 struct ParashaWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "ParashaWidget", provider: ShabProvider()) { _ in ParashaView() }
+        StaticConfiguration(kind: "ParashaWidget", provider: ShabProvider()) { entry in
+            ParashaView().environment(\.hanukkahWidgetStyle, entry.festive)
+        }
             .configurationDisplayName(wl("parasha.config_name"))
             .description(wl("parasha.config_desc"))
             .supportedFamilies([.systemSmall, .systemMedium])
@@ -499,7 +840,9 @@ struct TefillinView: View {
 
 struct TefillinWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "TefillinWidget", provider: ShabProvider()) { _ in TefillinView() }
+        StaticConfiguration(kind: "TefillinWidget", provider: ShabProvider()) { entry in
+            TefillinView().environment(\.hanukkahWidgetStyle, entry.festive)
+        }
             .configurationDisplayName(wl("tefillin.config_name"))
             .description(wl("tefillin.config_desc"))
             .supportedFamilies([.systemSmall, .systemMedium])
@@ -537,7 +880,9 @@ struct ComboView: View {
 
 struct ComboWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "ComboWidget", provider: ShabProvider()) { _ in ComboView() }
+        StaticConfiguration(kind: "ComboWidget", provider: ShabProvider()) { entry in
+            ComboView().environment(\.hanukkahWidgetStyle, entry.festive)
+        }
             .configurationDisplayName(wl("combo.config_name"))
             .description(wl("combo.config_desc"))
             .supportedFamilies([.systemMedium, .systemLarge])
@@ -556,5 +901,6 @@ struct ShabbatWidgetsBundle: WidgetBundle {
         ParashaWidget()
         TefillinWidget()
         ComboWidget()
+        HanukkahWidget()
     }
 }

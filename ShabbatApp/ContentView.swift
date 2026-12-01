@@ -66,6 +66,7 @@ struct WebViewContainer: UIViewRepresentable {
 
         override init() {
             super.init()
+            NotificationScheduler.installHanukkahForegroundPresentation()
             NotificationCenter.default.addObserver(
                 self,
                 selector: #selector(appBecameActive),
@@ -82,7 +83,15 @@ struct WebViewContainer: UIViewRepresentable {
         @objc private func appBecameActive() {
             injectState()
             NotificationScheduler.refresh()
+            refreshHanukkah()
             Self.reloadWidgets()
+        }
+
+        private func refreshHanukkah() {
+            NotificationScheduler.refreshHanukkah()
+            NotificationScheduler.fillHanukkahCalendar {
+                WidgetCenter.shared.reloadTimelines(ofKind: "HanukkahWidget")
+            }
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -110,6 +119,7 @@ struct WebViewContainer: UIViewRepresentable {
             let js = """
             window.nativeInit&&nativeInit({
               notif:\(ShabbatCore.notifEnabled),
+              hanukkahEnabled:\(ShabbatCore.hanukkahEnabled),
               tef:\(tefillinJSON),
               language:\(Self.json(ShabbatCore.language)),
               city:\(cityJSON)
@@ -161,6 +171,7 @@ struct WebViewContainer: UIViewRepresentable {
                 if changed {
                     ShabbatCore.clearAppSnapshot()
                     NotificationScheduler.disablePendingOnly()
+                    refreshHanukkah()
                     Self.reloadWidgets()
                 }
 
@@ -186,6 +197,7 @@ struct WebViewContainer: UIViewRepresentable {
                    ["he", "en", "fr"].contains(language) {
                     ShabbatCore.language = language
                     NotificationScheduler.refresh()
+                    NotificationScheduler.refreshHanukkah()
                     // The language value is stored in the shared App Group.
                     // Reload every widget kind after the value has been flushed
                     // so existing home-screen widgets switch HE/EN/FR immediately.
@@ -198,6 +210,28 @@ struct WebViewContainer: UIViewRepresentable {
                     NotificationScheduler.refresh()
                     Self.reloadWidgets()
                 }
+
+            case "syncHanukkah":
+                guard message.frameInfo.isMainFrame, message.frameInfo.request.url?.isFileURL == true,
+                      let payload = body["s"] as? [String: Any] else { return }
+                let current = ShabbatCore.hanukkahLocation()
+                guard let tz = payload["tz"] as? String, tz == current.tz,
+                      let lat = Self.double(payload["lat"]), abs(lat - current.lat) <= 0.000001,
+                      let lon = Self.double(payload["lon"]), abs(lon - current.lon) <= 0.000001 else { return }
+                let changed = ShabbatCore.saveHanukkahSnapshot(payload)
+                if changed { WidgetCenter.shared.reloadTimelines(ofKind: "HanukkahWidget") }
+                if payload["setEnabled"] as? Bool == true,
+                   let enabled = payload["enabled"] as? Bool,
+                   !enabled || payload["requestPermission"] as? Bool == true {
+                    NotificationScheduler.setHanukkahEnabled(enabled) { [weak self] granted in
+                        guard enabled else { return }
+                        self?.webView?.evaluateJavaScript(
+                            "window.nativeHanukkahResult&&nativeHanukkahResult(\(granted))",
+                            completionHandler: nil
+                        )
+                    }
+                }
+                refreshHanukkah()
 
             case "locate":
                 let requestID = Self.int(body["id"]) ?? 0
