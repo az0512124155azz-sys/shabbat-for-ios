@@ -30,7 +30,7 @@ jobs:
     runs-on: macos-15
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Show Xcode version
         run: xcodebuild -version
@@ -106,14 +106,14 @@ jobs:
           ls -lh ShabbatApp-unsigned.ipa
 
       - name: Upload IPA as build artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ShabbatApp-unsigned-ipa
           path: ShabbatApp-unsigned.ipa
           if-no-files-found: error
 
       - name: Publish IPA to a GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ios-latest
           name: Shabbat — iOS (unsigned IPA)
